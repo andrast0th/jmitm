@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jmitm</title>
+<style>
+:root {
+  --bg: #ffffff; --bg2: #f5f6f8; --bg3: #eceef2; --fg: #1d2330; --fg2: #5b6474; --border: #d9dde4;
+  --accent: #2f6fde; --sel: #dbe7fd; --ok: #1d8a4e; --redir: #2f6fde; --warn: #b8650a; --err: #c9302c;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181d; --bg2: #1d2027; --bg3: #262a33; --fg: #e3e6ec; --fg2: #9099a8; --border: #323743;
+    --accent: #6b9cff; --sel: #24365a; --ok: #4cc38a; --redir: #6b9cff; --warn: #f0a650; --err: #ff6b66;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex; flex-direction: column; overflow: hidden; }
+button, input { font: inherit; color: inherit; }
+header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border);
+  background: var(--bg2); flex-wrap: wrap; }
+.brand { font-weight: 700; letter-spacing: .3px; margin-right: 4px; display: flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--err); display: inline-block; }
+.dot.live { background: var(--ok); }
+#filter { flex: 1 1 260px; min-width: 160px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg); font-family: var(--mono); font-size: 12px; }
+#filter:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.btn { border: 1px solid var(--border); background: var(--bg); border-radius: 6px; padding: 4px 9px; cursor: pointer;
+  white-space: nowrap; }
+.btn:hover { background: var(--bg3); }
+.btn.on { background: var(--sel); border-color: var(--accent); }
+.count { color: var(--fg2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+header a { color: var(--accent); text-decoration: none; white-space: nowrap; }
+main { flex: 1; display: flex; min-height: 0; }
+#listWrap { flex: 1 1 auto; overflow: auto; min-width: 200px; }
+#split { width: 5px; cursor: col-resize; background: var(--border); flex: none; display: none; }
+#detail { flex: none; width: 48%; min-width: 280px; overflow: auto; display: none; background: var(--bg); }
+body.has-detail #split, body.has-detail #detail { display: block; }
+table.flows { border-collapse: collapse; width: 100%; table-layout: fixed; }
+table.flows th { position: sticky; top: 0; background: var(--bg2); text-align: left; font-weight: 600;
+  color: var(--fg2); border-bottom: 1px solid var(--border); padding: 4px 6px; font-size: 12px; z-index: 1; }
+table.flows td { padding: 3px 6px; border-bottom: 1px solid var(--bg3); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+table.flows tr.row { cursor: pointer; }
+table.flows tr.row:hover { background: var(--bg2); }
+table.flows tr.row.sel { background: var(--sel); }
+td.num { text-align: right; }
+td.path, td.host { font-family: var(--mono); font-size: 12px; }
+.c-id { width: 52px; } .c-time { width: 100px; } .c-method { width: 70px; } .c-status { width: 58px; }
+.c-host { width: 22%; } .c-type { width: 110px; } .c-size { width: 74px; } .c-dur { width: 70px; } .c-route { width: 72px; }
+.s2 { color: var(--ok); } .s3 { color: var(--redir); } .s4 { color: var(--warn); } .s5, .serr { color: var(--err); font-weight: 600; }
+.pending td { color: var(--fg2); font-style: italic; }
+.tunnel td { color: var(--fg2); }
+.tunnel.terr td.c-statuscell { color: var(--err); }
+.spin { display: inline-block; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.method { font-weight: 600; }
+.tag { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 11px; background: var(--bg3); color: var(--fg2); }
+.tag.up { color: var(--accent); }
+.empty { padding: 40px; text-align: center; color: var(--fg2); }
+.empty code { font-family: var(--mono); background: var(--bg2); padding: 2px 5px; border-radius: 4px; }
+/* detail */
+.dhead { padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--bg2); position: sticky; top: 0; z-index: 2; }
+.durl { font-family: var(--mono); font-size: 12px; word-break: break-all; margin: 4px 0 6px; }
+.dmeta { color: var(--fg2); font-size: 12px; display: flex; gap: 12px; flex-wrap: wrap; }
+.dactions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--bg2);
+  position: sticky; top: var(--dhead-h, 96px); z-index: 1; }
+.tab { padding: 6px 12px; cursor: pointer; border: none; background: none; border-bottom: 2px solid transparent; color: var(--fg2); }
+.tab.on { color: var(--fg); border-bottom-color: var(--accent); }
+.pane { padding: 10px 12px 30px; }
+h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--fg2); margin: 14px 0 6px; }
+h3:first-child { margin-top: 2px; }
+table.hdrs { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12px; }
+table.hdrs td { padding: 2px 8px 2px 0; vertical-align: top; border-bottom: 1px solid var(--bg3); word-break: break-all; }
+table.hdrs td:first-child { color: var(--fg2); white-space: nowrap; width: 1%; word-break: normal; }
+pre.body { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; margin: 0;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; padding: 8px; max-height: none; }
+.note { color: var(--fg2); font-size: 12px; margin: 6px 0; }
+.note.warn { color: var(--warn); }
+.errbox { color: var(--err); background: var(--bg2); border: 1px solid var(--err); border-radius: 6px; padding: 8px; margin: 8px 0; white-space: pre-wrap; }
+img.preview { max-width: 100%; max-height: 400px; border: 1px solid var(--border); border-radius: 6px; background:
+  repeating-conic-gradient(var(--bg3) 0% 25%, var(--bg) 0% 50%) 50% / 16px 16px; }
+.bodybar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+.bodybar .btn { padding: 2px 7px; font-size: 12px; }
+.bodybar a { color: var(--accent); font-size: 12px; }
+.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg);
+  padding: 6px 12px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.show { opacity: .92; }
+.j-key { color: var(--accent); } .j-str { color: var(--ok); } .j-num { color: var(--warn); } .j-lit { color: var(--err); }
+/* columns: 1 # | 2 time | 3 method | 4 status | 5 host | 6 path | 7 type | 8 size | 9 duration | 10 route */
+#listWrap.w1 :is(td, th):is(:nth-child(1), :nth-child(10)), #listWrap.w1 :is(.c-id, .c-route) { display: none; }
+#listWrap.w2 :is(td, th):is(:nth-child(2), :nth-child(7)), #listWrap.w2 :is(.c-time, .c-type) { display: none; }
+#listWrap.w3 :is(td, th):is(:nth-child(8), :nth-child(9)), #listWrap.w3 :is(.c-size, .c-dur) { display: none; }
+#listWrap.w2 .c-host { width: 32%; }
+@media (max-width: 760px) {
+  body.has-detail #listWrap, body.has-detail #split { display: none; }
+  body.has-detail #detail { width: 100% !important; }
+}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand"><span id="live" class="dot" title="disconnected"></span>jmitm</span>
+  <input id="filter" placeholder="Filter: text  -exclude  status:4xx  method:POST  host:example  type:json" spellcheck="false" autocomplete="off">
+  <button class="btn" id="btnTunnels" title="Show CONNECT tunnels that were not decrypted">Tunnels</button>
+  <button class="btn" id="btnPause" title="Stop adding new requests to the list">Pause</button>
+  <button class="btn on" id="btnScroll" title="Follow new requests">Follow</button>
+  <button class="btn" id="btnClear" title="Clear all requests (also on the server)">Clear</button>
+  <span class="count" id="count">0</span>
+  <a href="/ca.pem" title="Download the CA certificate to trust">CA cert</a>
+</header>
+<main>
+  <div id="listWrap">
+    <table class="flows">
+      <colgroup><col class="c-id"><col class="c-time"><col class="c-method"><col class="c-status"><col class="c-host">
+        <col class="c-path"><col class="c-type"><col class="c-size"><col class="c-dur"><col class="c-route"></colgroup>
+      <thead><tr><th>#</th><th>Time</th><th>Method</th><th>Status</th><th>Host</th><th>Path</th><th>Type</th>
+        <th style="text-align:right">Size</th><th style="text-align:right">Duration</th><th>Route</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty">Waiting for traffic&hellip;<br><br>Point a client at the proxy, e.g.<br><br>
+      <code>curl -x http://127.0.0.1:8080 --cacert ~/.jmitm/jmitm-ca.pem https://example.com</code></div>
+  </div>
+  <div id="split"></div>
+  <div id="detail"></div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const flows = new Map();   // id -> summary
+const rows = new Map();    // id -> <tr>
+let selected = null, detailTab = "response", paused = false, follow = true, showTunnels = false;
+let pausedQueue = [], filterFn = () => true, detailTimer = null, prettyBody = true;
+
+// ---------- formatting
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function fmtSize(n) {
+  if (n == null) return "";
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " kB";
+  return (n / 1048576).toFixed(1) + " MB";
+}
+function fmtTime(ms) {
+  const d = new Date(ms), p = (n, w = 2) => String(n).padStart(w, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+}
+function shortType(ct) {
+  if (!ct) return "";
+  const t = ct.split(";")[0].trim().toLowerCase();
+  return t.replace(/^application\//, "").replace(/^text\//, "").replace(/^x-/, "");
+}
+function statusClass(f) {
+  if (f.state === "error") return "serr";
+  return f.status ? "s" + String(f.status)[0] : "";
+}
+
+// ---------- filtering
+function compileFilter(text) {
+  const terms = text.trim().split(/\s+/).filter(Boolean).map((raw) => {
+    let neg = false, t = raw;
+    if (t.startsWith("-") && t.length > 1) { neg = true; t = t.slice(1); }
+    const m = t.match(/^(status|method|host|type|path|route|state):(.*)$/i);
+    let test;
+    if (m) {
+      const key = m[1].toLowerCase(), v = m[2].toLowerCase();
+      test = (f) => {
+        if (key === "status") {
+          const s = String(f.status ?? (f.state === "error" ? "err" : ""));
+          return /^\dxx$/.test(v) ? s[0] === v[0] : s.startsWith(v);
+        }
+        if (key === "method") return (f.method || "").toLowerCase() === v;
+        if (key === "host") return (f.host || "").toLowerCase().includes(v);
+        if (key === "type") return (f.contentType || "").toLowerCase().includes(v);
+        if (key === "path") return (f.path || "").toLowerCase().includes(v);
+        if (key === "route") return (f.route || "").toLowerCase().includes(v);
+        if (key === "state") return (f.state || "").toLowerCase().includes(v);
+        return true;
+      };
+    } else {
+      const v = t.toLowerCase();
+      test = (f) => `${f.method} ${f.url} ${f.status ?? ""} ${f.contentType ?? ""} ${f.note ?? ""} ${f.error ?? ""}`.toLowerCase().includes(v);
+    }
+    return neg ? (f) => !test(f) : test;
+  });
+  return (f) => terms.every((t) => t(f));
+}
+function visible(f) { return (showTunnels || f.kind !== "tunnel" || f.state === "error") && filterFn(f); }
+function applyFilter() {
+  let n = 0;
+  for (const [id, tr] of rows) { const v = visible(flows.get(id)); tr.hidden = !v; if (v) n++; }
+  updateCount(n);
+}
+function updateCount(n) {
+  if (n == null) { n = 0; for (const tr of rows.values()) if (!tr.hidden) n++; }
+  $("count").textContent = n === flows.size ? `${flows.size} requests` : `${n} / ${flows.size} requests`;
+  $("empty").style.display = flows.size ? "none" : "";
+}
+
+// ---------- rows
+function rowHtml(f) {
+  if (f.kind === "tunnel") {
+    return `<td class="num">${f.id}</td><td>${fmtTime(f.start)}</td><td class="method">CONNECT</td>` +
+      `<td class="c-statuscell ${f.state === "error" ? "serr" : ""}">${f.state === "error" ? "ERR" : "tunnel"}</td>` +
+      `<td class="host" title="${esc(f.host)}:${f.port}">${esc(f.host)}:${f.port}</td>` +
+      `<td class="path" title="${esc(f.note)}">${esc(f.note)}</td><td></td><td></td><td></td><td></td>`;
+  }
+  const pending = f.state === "pending" || f.state === "receiving";
+  const status = f.state === "error" ? (f.status || "ERR") : (f.status ?? `<span class="spin">◌</span>`);
+  return `<td class="num">${f.id}</td><td>${fmtTime(f.start)}</td><td class="method">${esc(f.method)}</td>` +
+    `<td class="${statusClass(f)}" title="${esc(f.error || f.reason || "")}">${status}</td>` +
+    `<td class="host" title="${esc(f.host)}">${f.scheme === "http" ? "<span class='tag' title='plain HTTP'>http</span> " : ""}${esc(f.host)}${(f.scheme === "https" && f.port !== 443) || (f.scheme === "http" && f.port !== 80) ? ":" + f.port : ""}</td>` +
+    `<td class="path" title="${esc(f.path)}">${esc(f.path)}</td>` +
+    `<td title="${esc(f.contentType || "")}">${esc(shortType(f.contentType))}</td>` +
+    `<td class="num">${pending && !f.respSize ? "" : fmtSize(f.respSize)}</td>` +
+    `<td class="num">${f.duration != null ? f.duration + " ms" : ""}</td>` +
+    `<td>${f.route ? `<span class="tag ${f.route === "upstream" ? "up" : ""}">${esc(f.route)}</span>` : ""}${f.synthetic ? ' <span class="tag" title="answered by an interceptor">mock</span>' : ""}</td>`;
+}
+function upsert(f) {
+  const isNew = !flows.has(f.id);
+  flows.set(f.id, f);
+  let tr = rows.get(f.id);
+  if (!tr) {
+    tr = document.createElement("tr");
+    tr.dataset.id = f.id;
+    rows.set(f.id, tr);
+    $("rows").appendChild(tr);
+  }
+  tr.className = "row" + (f.kind === "tunnel" ? " tunnel" + (f.state === "error" ? " terr" : "") : "") +
+    (f.state === "pending" ? " pending" : "") + (selected === f.id ? " sel" : "");
+  tr.innerHTML = rowHtml(f);
+  tr.hidden = !visible(f);
+  if (selected === f.id) scheduleDetail();
+  return isNew;
+}
+function trim(max = 5000) {
+  while (flows.size > max) {
+    const first = flows.keys().next().value;
+    flows.delete(first); rows.get(first)?.remove(); rows.delete(first);
+  }
+}
+function scrollToEnd() {
+  if (follow) { const w = $("listWrap"); w.scrollTop = w.scrollHeight; }
+}
+function handleFlow(f) {
+  if (paused && !flows.has(f.id)) { pausedQueue.push(f); return; }
+  upsert(f);
+}
+
+// ---------- live updates
+let es = null, pending = [], raf = 0;
+function flush() {
+  raf = 0;
+  const batch = pending; pending = [];
+  for (const f of batch) handleFlow(f);
+  trim(); updateCount(); scrollToEnd();
+}
+async function reload() {
+  const list = await fetch("/api/flows").then((r) => r.json());
+  flows.clear(); rows.clear(); $("rows").innerHTML = "";
+  for (const f of list) upsert(f);
+  updateCount(); scrollToEnd();
+  if (selected != null && !flows.has(selected)) closeDetail(); else if (selected != null) loadDetail();
+}
+function connect() {
+  es = new EventSource("/api/events");
+  es.addEventListener("hello", () => { setLive(true); reload(); });
+  es.addEventListener("flow", (e) => { pending.push(JSON.parse(e.data)); if (!raf) raf = requestAnimationFrame(flush); });
+  es.addEventListener("clear", () => { flows.clear(); rows.clear(); $("rows").innerHTML = ""; closeDetail(); updateCount(); });
+  es.addEventListener("reset", () => reload());
+  es.onerror = () => setLive(false);
+}
+function setLive(on) { $("live").className = "dot" + (on ? " live" : ""); $("live").title = on ? "live" : "disconnected, retrying"; }
+
+// ---------- detail
+function select(id) {
+  if (selected != null) rows.get(selected)?.classList.remove("sel");
+  selected = id;
+  const tr = rows.get(id);
+  tr?.classList.add("sel");
+  document.body.classList.add("has-detail");
+  const f = flows.get(id);
+  if (f && f.kind === "http" && !f.status && detailTab === "response") detailTab = "request";
+  loadDetail();
+}
+function closeDetail() {
+  if (selected != null) rows.get(selected)?.classList.remove("sel");
+  selected = null;
+  document.body.classList.remove("has-detail");
+  $("detail").innerHTML = "";
+}
+function scheduleDetail() { clearTimeout(detailTimer); detailTimer = setTimeout(loadDetail, 150); }
+async function loadDetail() {
+  const id = selected;
+  if (id == null) return;
+  const r = await fetch(`/api/flows/${id}`);
+  if (id !== selected) return;
+  if (!r.ok) { $("detail").innerHTML = `<div class="pane note">This request is no longer stored.</div>`; return; }
+  renderDetail(await r.json());
+}
+function renderDetail(d) {
+  const el = $("detail"), scroll = el.scrollTop;
+  if (d.kind === "tunnel") {
+    el.innerHTML = `<div class="dhead"><div><b>CONNECT</b> <span class="${d.state === "error" ? "serr" : ""}">${d.state === "error" ? "failed" : "tunnel (not decrypted)"}</span></div>
+      <div class="durl">${esc(d.host)}:${d.port}</div><div class="dmeta"><span>${fmtTime(d.start)}</span><span>client ${esc(d.client)}</span></div>
+      <div class="dactions"><button class="btn" data-act="close">Close</button></div></div>
+      <div class="pane"><div class="${d.state === "error" ? "errbox" : "note"}">${esc(d.note)}</div>
+      <p class="note">${d.state === "error" ? "No requests could be read from this connection."
+        : "The traffic in this tunnel was passed through without decryption, so jmitm cannot show its requests. Remove the host from <code>--ignore</code> to decrypt it."}</p></div>`;
+    return;
+  }
+  const st = d.state === "error" ? `<span class="serr">${d.status ? d.status + " " : ""}error</span>`
+    : d.status ? `<span class="${statusClass(d)}">${d.status} ${esc(d.reason || "")}</span>` : `<span class="note">waiting for response <span class="spin">◌</span></span>`;
+  el.innerHTML = `<div class="dhead" id="dhead">
+      <div><b class="method">${esc(d.method)}</b> ${st}</div>
+      <div class="durl">${esc(d.url)}</div>
+      <div class="dmeta"><span>${fmtTime(d.start)}</span>${d.duration != null ? `<span>${d.duration} ms</span>` : ""}
+        <span>client ${esc(d.client)}</span>${d.route ? `<span>via ${esc(d.route)}</span>` : ""}
+        <span>↑ ${fmtSize(d.reqSize)} ↓ ${fmtSize(d.respSize)}</span>${d.synthetic ? "<span>answered by interceptor</span>" : ""}</div>
+      <div class="dactions"><button class="btn" data-act="url">Copy URL</button><button class="btn" data-act="curl">Copy as cURL</button>
+        <button class="btn" data-act="close">Close</button></div></div>
+    <div class="tabs"><button class="tab ${detailTab === "request" ? "on" : ""}" data-tab="request">Request</button>
+      <button class="tab ${detailTab === "response" ? "on" : ""}" data-tab="response">Response</button></div>
+    <div class="pane">${d.error ? `<div class="errbox">${esc(d.error)}</div>` : ""}${detailTab === "request" ? messageHtml(d, d.request, "request") : messageHtml(d, d.response, "response")}</div>`;
+  el._data = d;
+  document.documentElement.style.setProperty("--dhead-h", $("dhead").offsetHeight + "px");
+  el.scrollTop = scroll;
+}
+function messageHtml(d, m, part) {
+  if (!m) return `<p class="note">${d.state === "error" ? "No response." : "No response yet."}</p>`;
+  const first = part === "request" ? `${esc(d.method)} ${esc(d.path)} ${esc(m.version)}` : `${esc(m.version)} ${d.status} ${esc(d.reason || "")}`;
+  let h = `<h3>Headers</h3><div class="note" style="font-family:var(--mono)">${first}</div><table class="hdrs">`;
+  for (const [k, v] of m.headers) h += `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`;
+  h += `</table><h3>Body</h3>` + bodyHtml(d, m, part);
+  return h;
+}
+function bodyHtml(d, m, part) {
+  const b = m.body;
+  if (!b || b.kind === "empty") return `<p class="note">No body.</p>`;
+  const ct = (m.headers.find(([k]) => k.toLowerCase() === "content-type") || [])[1] || "";
+  const raw = `/api/flows/${d.id}/body/${part}`;
+  let notes = `${fmtSize(b.size)}`;
+  if (b.encoding) notes += ` · ${esc(b.encoding)}${b.decoded ? ` (decoded to ${fmtSize(b.decodedSize)})` : b.decoded === false ? " (not decoded)" : ""}`;
+  let warn = b.truncated ? `<div class="note warn">Only the first ${fmtSize(b.captured)} were captured (raise with <code>--capture</code>).</div>` : "";
+  const bar = (extra = "") => `<div class="bodybar"><span class="note">${notes}</span>${extra}<a href="${raw}">Download</a></div>`;
+  if (/^image\/(?!svg)/i.test(ct) && !b.truncated) return bar() + warn + `<img class="preview" src="${raw}" alt="">`;
+  if (b.kind === "text") {
+    let text = b.text, pretty = null;
+    if (/json/i.test(ct) || /^\s*[\[{]/.test(text)) {
+      try { pretty = jsonHighlight(JSON.stringify(JSON.parse(text), null, 2)); } catch { /* not complete JSON */ }
+    } else if (/x-www-form-urlencoded/i.test(ct)) {
+      try { pretty = esc([...new URLSearchParams(text)].map(([k, v]) => `${k} = ${v}`).join("\n")); } catch { }
+    }
+    const toggle = pretty != null ? `<button class="btn ${prettyBody ? "on" : ""}" data-act="pretty">Pretty</button>` : "";
+    return bar(toggle) + warn + `<pre class="body">${pretty != null && prettyBody ? pretty : esc(text)}</pre>`;
+  }
+  return bar() + warn + `<pre class="body">${hexdump(b.base64Head)}${b.captured > 4096 ? "\n…" : ""}</pre>`;
+}
+function jsonHighlight(s) {
+  return esc(s).replace(/(&quot;(?:\\.|[^\\&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (m, str, colon, lit) => str ? `<span class="${colon ? "j-key" : "j-str"}">${str}</span>${colon || ""}` :
+      lit ? `<span class="j-lit">${m}</span>` : `<span class="j-num">${m}</span>`);
+}
+function hexdump(b64) {
+  if (!b64) return "";
+  const bin = atob(b64); let out = "";
+  for (let i = 0; i < bin.length; i += 16) {
+    const chunk = bin.slice(i, i + 16);
+    const hex = [...chunk].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join(" ");
+    const asc = [...chunk].map((c) => { const n = c.charCodeAt(0); return n >= 32 && n < 127 ? c : "."; }).join("");
+    out += i.toString(16).padStart(6, "0") + "  " + hex.padEnd(48) + "  " + asc + "\n";
+  }
+  return esc(out);
+}
+function curlCommand(d) {
+  const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+  const parts = ["curl"];
+  if (d.method !== "GET") parts.push("-X", d.method);
+  parts.push(q(d.url));
+  let compressed = false;
+  for (const [k, v] of d.request.headers) {
+    const lk = k.toLowerCase();
+    if (lk === "content-length" || lk === "host" || lk === "connection" || lk === "transfer-encoding") continue;
+    if (lk === "accept-encoding") { compressed = true; continue; }
+    parts.push("-H", q(`${k}: ${v}`));
+  }
+  if (compressed) parts.push("--compressed");
+  const b = d.request.body;
+  if (b && b.kind === "text") parts.push("--data-binary", q(b.text));
+  else if (b && b.kind === "binary") parts.push("--data-binary", "@request-body.bin");
+  return parts.join(" ");
+}
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`${what} copied`); }
+  catch { prompt(`Copy ${what}:`, text); }
+}
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1400); }
+
+// ---------- events
+$("rows").addEventListener("click", (e) => { const tr = e.target.closest("tr.row"); if (tr) select(Number(tr.dataset.id)); });
+$("detail").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tab],[data-act]"); if (!t) return;
+  const d = $("detail")._data;
+  if (t.dataset.tab) { detailTab = t.dataset.tab; d ? renderDetail(d) : loadDetail(); return; }
+  const act = t.dataset.act;
+  if (act === "close") closeDetail();
+  else if (act === "url") copy(d.url, "URL");
+  else if (act === "curl") copy(curlCommand(d), "cURL command");
+  else if (act === "pretty") { prettyBody = !prettyBody; renderDetail(d); }
+});
+$("filter").addEventListener("input", (e) => {
+  filterFn = compileFilter(e.target.value); applyFilter();
+  try { localStorage.setItem("jmitm.filter", e.target.value); } catch { }
+});
+$("btnPause").addEventListener("click", (e) => {
+  paused = !paused; e.target.classList.toggle("on", paused); e.target.textContent = paused ? "Resume" : "Pause";
+  if (!paused) { const q = pausedQueue; pausedQueue = []; for (const f of q) upsert(f); trim(); updateCount(); scrollToEnd(); }
+});
+$("btnScroll").addEventListener("click", (e) => { follow = !follow; e.target.classList.toggle("on", follow); scrollToEnd(); });
+$("btnTunnels").addEventListener("click", (e) => { showTunnels = !showTunnels; e.target.classList.toggle("on", showTunnels); applyFilter(); });
+$("btnClear").addEventListener("click", () => fetch("/api/clear", { method: "POST", headers: { "X-Jmitm": "1" } }));
+$("listWrap").addEventListener("wheel", (e) => {
+  // scrolling up stops following; scrolling to the bottom resumes it
+  const w = $("listWrap");
+  if (e.deltaY < 0 && follow) { follow = false; $("btnScroll").classList.remove("on"); }
+  else if (e.deltaY > 0 && !follow && w.scrollTop + w.clientHeight >= w.scrollHeight - 4) { follow = true; $("btnScroll").classList.add("on"); }
+}, { passive: true });
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") { if (e.key === "Escape") e.target.blur(); return; }
+  if (e.key === "/") { e.preventDefault(); $("filter").focus(); return; }
+  if (e.key === "Escape") { closeDetail(); return; }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "j" || e.key === "k") {
+    const vis = [...rows.values()].filter((tr) => !tr.hidden);
+    if (!vis.length) return;
+    e.preventDefault();
+    let i = vis.findIndex((tr) => Number(tr.dataset.id) === selected);
+    i = (e.key === "ArrowDown" || e.key === "j") ? Math.min(vis.length - 1, i + 1) : Math.max(0, i < 0 ? vis.length - 1 : i - 1);
+    select(Number(vis[i].dataset.id));
+    vis[i].scrollIntoView({ block: "nearest" });
+  }
+  if (selected != null && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    detailTab = e.key === "ArrowLeft" ? "request" : "response";
+    const d = $("detail")._data; if (d) renderDetail(d);
+  }
+});
+// resizable split
+$("split").addEventListener("mousedown", (e) => {
+  e.preventDefault();
+  const move = (ev) => {
+    const w = Math.max(280, Math.min(window.innerWidth - 220, window.innerWidth - ev.clientX));
+    $("detail").style.width = w + "px";
+  };
+  const up = () => { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
+    try { localStorage.setItem("jmitm.detailWidth", $("detail").style.width); } catch { } };
+  document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+});
+// hide less important columns when the list gets narrow
+new ResizeObserver(([e]) => {
+  const w = e.contentRect.width, cl = $("listWrap").classList;
+  cl.toggle("w1", w < 900); cl.toggle("w2", w < 680); cl.toggle("w3", w < 480);
+}).observe($("listWrap"));
+try {
+  const w = localStorage.getItem("jmitm.detailWidth"); if (w) $("detail").style.width = w;
+  const f = localStorage.getItem("jmitm.filter"); if (f) { $("filter").value = f; filterFn = compileFilter(f); }
+} catch { }
+connect();
+</script>
+</body>
+</html>
