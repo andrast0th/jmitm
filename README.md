@@ -148,3 +148,7 @@ an endpoint.
 
 Bodies are streamed and cannot be rewritten in the hooks; heads (method, path, headers, status) can.
 `onComplete` receives the first `--capture` bytes of each body.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
