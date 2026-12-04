@@ -33,6 +33,11 @@ public final class Main {
         Upstream upstream = new Upstream(cfg);
 
         List<Interceptor> interceptors = new ArrayList<>();
+        if (!cfg.headerRules.isEmpty()) {
+            interceptors.add(new HeaderRules(cfg.headerRules)); // first, so Java interceptors can still override
+            for (HeaderRules.Rule r : cfg.headerRules) Log.info("Header rule: " + r);
+        }
+        for (HeaderRules.Rule r : cfg.proxyHeaders) Log.info("Proxy header: " + r);
         for (Interceptor i : ServiceLoader.load(Interceptor.class)) {
             interceptors.add(i);
             Log.info("Loaded interceptor " + i.getClass().getName());

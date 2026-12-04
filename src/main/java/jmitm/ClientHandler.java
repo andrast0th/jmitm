@@ -515,8 +515,7 @@ final class ClientHandler implements Runnable {
         @Override
         byte[] head(Exchange ex) {
             if (ctx.upstream.viaProxy(ex.host)) {
-                String auth = ctx.upstream.proxyAuthHeader();
-                return ex.request.toBytes(ex.url(), auth != null ? "Proxy-Authorization: " + auth : null);
+                return ex.request.toBytes(ex.url(), ctx.upstream.proxyHeaders(ex.host));
             }
             return ex.request.toBytes(ex.path(), null);
         }

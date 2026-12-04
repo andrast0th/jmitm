@@ -17,6 +17,10 @@ final class Config {
     int upstreamPort;
     /** Pre-encoded "Basic xxx" value, or null. */
     String upstreamAuthHeader;
+    /** Headers for the upstream proxy itself (CONNECT and plain-HTTP requests to it). Always SET. */
+    final List<HeaderRules.Rule> proxyHeaders = new ArrayList<>();
+    /** Rewrites of the HTTP requests themselves. */
+    final List<HeaderRules.Rule> headerRules = new ArrayList<>();
 
     Path caDir = Path.of(System.getProperty("user.home"), ".jmitm");
     boolean intercept = true;
@@ -48,6 +52,15 @@ final class Config {
             "  --listen [host:]port      Address to listen on (default 127.0.0.1:8080)",
             "  --upstream host:port      Send all traffic through this HTTP proxy (e.g. cntlm at 127.0.0.1:3128)",
             "  --upstream-auth user:pass Basic auth for the upstream proxy (not needed with cntlm)",
+            "  --proxy-header [HOSTGLOB=]'Name: value'",
+            "                            Header for the upstream proxy itself: sent on CONNECT (HTTPS) and on",
+            "                            plain-HTTP requests to the proxy, e.g. 'User-Agent: Mozilla/5.0' (repeatable)",
+            "  --set-header [HOSTGLOB=]'Name: value'",
+            "                            Set/replace a request header before it is forwarded (repeatable)",
+            "  --add-header [HOSTGLOB=]'Name: value'",
+            "                            Add a request header, keeping existing values (repeatable)",
+            "  --remove-header [HOSTGLOB=]Name",
+            "                            Remove a request header (repeatable)",
             "  --direct HOSTGLOB         Reach matching hosts directly, bypassing --upstream (repeatable,",
             "                            comma separated ok; e.g. 'localhost,127.*,*.corp.local')",
             "  --ignore HOSTGLOB         Do not intercept TLS for matching hosts, just tunnel (repeatable)",
@@ -98,6 +111,18 @@ final class Config {
                 case "--upstream-auth":
                     c.upstreamAuthHeader = "Basic " + Base64.getEncoder()
                             .encodeToString(need(args, ++i, a).getBytes(StandardCharsets.UTF_8));
+                    break;
+                case "--proxy-header":
+                    c.proxyHeaders.add(HeaderRules.parse(HeaderRules.Op.SET, need(args, ++i, a), a));
+                    break;
+                case "--set-header":
+                    c.headerRules.add(HeaderRules.parse(HeaderRules.Op.SET, need(args, ++i, a), a));
+                    break;
+                case "--add-header":
+                    c.headerRules.add(HeaderRules.parse(HeaderRules.Op.ADD, need(args, ++i, a), a));
+                    break;
+                case "--remove-header":
+                    c.headerRules.add(HeaderRules.parse(HeaderRules.Op.REMOVE, need(args, ++i, a), a));
                     break;
                 case "--direct":
                     c.directHosts.addAll(need(args, ++i, a));

@@ -13,6 +13,8 @@ browser / curl / JVM / npm  ──►  jmitm :8080  ──►  cntlm :3128  ─�
 - Keep-alive, chunked bodies, `Expect: 100-continue`, streaming (large downloads are never held in memory)
 - `--ignore` for hosts that must not be intercepted (certificate pinning). Those are tunnelled as-is.
 - `--direct` for internal hosts that should bypass the upstream proxy
+- Header rewriting from the command line, both for requests and for the upstream proxy itself
+  (see [Modifying headers](#modifying-headers))
 - Hooks written in Java (`Interceptor`) to change requests and responses, block hosts or mock responses
 - A **web UI** at <http://127.0.0.1:8081/> that shows requests live as they come in and as responses arrive
 - `--dump DIR` writes each exchange (headers and bodies, gzip decoded) to a readable text file
@@ -53,6 +55,10 @@ The first start creates a CA in `~/.jmitm/` (`jmitm-ca.p12` holds the private ke
 --listen [host:]port      default 127.0.0.1:8080
 --upstream host:port      upstream HTTP proxy (cntlm, px, Squid, ...)
 --upstream-auth user:pass Basic auth for the upstream (not needed with cntlm)
+--proxy-header [GLOB=]'Name: value'   header for the upstream proxy (CONNECT + plain HTTP)
+--set-header [GLOB=]'Name: value'     set/replace a request header (repeatable)
+--add-header [GLOB=]'Name: value'     add a request header (repeatable)
+--remove-header [GLOB=]Name           remove a request header (repeatable)
 --direct HOSTGLOB         bypass the upstream for these hosts (repeatable / comma separated)
 --ignore HOSTGLOB         do not decrypt these hosts, just tunnel (repeatable)
 --no-intercept            plain forwarding proxy, no decryption
@@ -77,6 +83,49 @@ will see `TLS to server failed: PKIX path building failed`. Fix it with **one** 
 - `--os-trust` on Windows. The corporate root is normally already in the Windows store.
 - `--extra-ca corp-root.pem`. Export the root from your browser's certificate viewer.
 - `--insecure`, as a last resort.
+
+## Modifying headers
+
+There are two kinds of header changes. This matters because the upstream proxy cannot see inside HTTPS:
+
+```
+client ──► jmitm ──CONNECT example.com:443──► upstream proxy ──► example.com
+                   └ --proxy-header goes here    (sees only the CONNECT)
+                 ══ TLS tunnel: GET /api ... ═══════════════════════════►
+                   └ --set/add/remove-header go here (only example.com sees them)
+```
+
+**Request rules** change the HTTP request that the destination server receives (after jmitm has
+decrypted it):
+
+```bash
+--set-header 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)'   # replace
+--add-header 'X-Debug: 1'                                              # append, keep existing
+--remove-header 'Cookie'                                               # drop
+--set-header 'api.example.com=Authorization: Bearer abc123'            # only for matching hosts
+--remove-header '*.tracking.com,ads.*=Referer'                         # globs, comma separated
+```
+
+**Proxy headers** are sent to the upstream proxy itself: on the `CONNECT` request for HTTPS, and on
+plain-HTTP requests (which the proxy reads in full). Use them when the corporate proxy allows or blocks
+traffic based on headers such as `User-Agent`:
+
+```bash
+--proxy-header 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+--proxy-header '*.internal.corp=X-Forwarded-For: 10.1.2.3'
+```
+
+Details:
+- Rules run in the order given. `HOSTGLOB=` limits a rule to matching hosts (`*` is a wildcard).
+- Request rules run before any Java interceptors, so code can still override them. The web UI and
+  `--dump` show the request after the rules have been applied.
+- Proxy headers and `--upstream-auth` credentials are added only on the wire. They don't appear in the
+  web UI or in dumps. With plain HTTP the proxy forwards the same request to the server, so proxy
+  headers win over request rules for the same header name.
+- `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer` and `Keep-Alive`
+  cannot be changed, because the proxy needs them for message framing and connection handling.
+- To change headers based on more than the host (path, method, other headers), write an
+  [interceptor](#writing-interceptors).
 
 ## Web UI
 

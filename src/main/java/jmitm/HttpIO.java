@@ -21,13 +21,23 @@ final class HttpIO {
         String version;
         final Headers headers = new Headers();
 
-        /** Serializes the head; {@code extraHeaderLine} (e.g. proxy credentials) is sent but never stored. */
-        byte[] toBytes(String targetOverride, String extraHeaderLine) {
+        /**
+         * Serializes the head. {@code overrides} (name, value pairs; e.g. proxy credentials) replace headers of
+         * the same name on the wire only: they are never stored in the exchange, so dumps and the UI do not
+         * show them.
+         */
+        byte[] toBytes(String targetOverride, java.util.List<String[]> overrides) {
             StringBuilder sb = new StringBuilder(256);
             sb.append(method).append(' ').append(targetOverride != null ? targetOverride : target)
                     .append(' ').append(version).append("\r\n");
-            headers.appendTo(sb);
-            if (extraHeaderLine != null) sb.append(extraHeaderLine).append("\r\n");
+            if (overrides == null || overrides.isEmpty()) {
+                headers.appendTo(sb);
+            } else {
+                Headers copy = new Headers();
+                for (String[] e : headers.entries()) copy.add(e[0], e[1]);
+                for (String[] o : overrides) copy.set(o[0], o[1]);
+                copy.appendTo(sb);
+            }
             sb.append("\r\n");
             return sb.toString().getBytes(StandardCharsets.ISO_8859_1);
         }

@@ -55,13 +55,13 @@ final class Upstream {
         Socket s = openProxyConnection();
         try {
             String authority = (host.contains(":") ? "[" + host + "]" : host) + ":" + port;
+            Headers h = new Headers();
+            h.add("Host", authority);
+            h.add("Proxy-Connection", "Keep-Alive");
+            for (String[] o : proxyHeaders(host)) h.set(o[0], o[1]);
             StringBuilder req = new StringBuilder()
-                    .append("CONNECT ").append(authority).append(" HTTP/1.1\r\n")
-                    .append("Host: ").append(authority).append("\r\n")
-                    .append("Proxy-Connection: Keep-Alive\r\n");
-            if (cfg.upstreamAuthHeader != null) {
-                req.append("Proxy-Authorization: ").append(cfg.upstreamAuthHeader).append("\r\n");
-            }
+                    .append("CONNECT ").append(authority).append(" HTTP/1.1\r\n");
+            h.appendTo(req);
             req.append("\r\n");
             OutputStream out = s.getOutputStream();
             out.write(req.toString().getBytes(StandardCharsets.ISO_8859_1));
@@ -95,8 +95,14 @@ final class Upstream {
         }
     }
 
-    String proxyAuthHeader() {
-        return cfg.upstreamAuthHeader;
+    /** Headers to send to the upstream proxy for a request to {@code host}: --proxy-header and credentials. */
+    List<String[]> proxyHeaders(String host) {
+        List<String[]> out = new ArrayList<>();
+        for (HeaderRules.Rule r : cfg.proxyHeaders) {
+            if (r.appliesTo(host)) out.add(new String[] {r.name, r.value});
+        }
+        if (cfg.upstreamAuthHeader != null) out.add(new String[] {"Proxy-Authorization", cfg.upstreamAuthHeader});
+        return out;
     }
 
     Socket connect(String host, int port) throws IOException {
