@@ -170,6 +170,8 @@ final class WebUi implements Interceptor {
                 send(h, 200, "text/html; charset=utf-8", indexHtml);
             } else if (path.equals("/api/events")) {
                 events(h);
+            } else if (path.equals("/api/rules") && method.equals("GET")) {
+                send(h, 200, "application/json", rulesJson().getBytes(StandardCharsets.UTF_8));
             } else if (path.equals("/api/flows") && method.equals("GET")) {
                 send(h, 200, "application/json", listJson().getBytes(StandardCharsets.UTF_8));
             } else if (path.equals("/api/clear") && method.equals("POST")) {
@@ -360,7 +362,107 @@ final class WebUi implements Interceptor {
         }
         if (ex.completed || ex.error != null) j.num("duration", ex.durationMillis());
         if (ex.syntheticResponse != null) j.bool("synthetic", true);
+        if (headersModified(ex)) j.bool("modified", true);
         return j.end();
+    }
+
+    private static boolean headersModified(Exchange ex) {
+        List<String[]> orig = ex.originalRequestHeaders;
+        if (orig == null) return false;
+        List<String[]> now = new ArrayList<>(ex.request.headers.entries());
+        if (orig.size() != now.size()) return true;
+        for (int i = 0; i < orig.size(); i++) {
+            if (!orig.get(i)[0].equalsIgnoreCase(now.get(i)[0]) || !orig.get(i)[1].equals(now.get(i)[1])) return true;
+        }
+        return false;
+    }
+
+    /** What the upstream proxy saw for this request; credentials masked. Null if it went direct. */
+    private String upstreamJson(Exchange ex) {
+        if (!"upstream".equals(ex.route)) return null;
+        // Requests inside a CONNECT tunnel: the proxy only saw the CONNECT. Plain HTTP: it saw the whole request.
+        boolean connect = ex.tunnelled;
+        String authority = (ex.host.contains(":") ? "[" + ex.host + "]" : ex.host) + ":" + ex.port;
+        StringBuilder sb = new StringBuilder("{");
+        sb.append("\"proxy\":").append(Json.quote(cfg.upstreamHost + ":" + cfg.upstreamPort));
+        sb.append(",\"mode\":").append(Json.quote(connect ? "connect" : "forward"));
+        sb.append(",\"line\":").append(Json.quote(connect
+                ? "CONNECT " + authority + " HTTP/1.1"
+                : ex.method() + " " + ex.url() + " " + ex.request.version));
+        sb.append(",\"headers\":[");
+        List<String[]> hs = new ArrayList<>();
+        if (connect) {
+            hs.add(new String[] {"Host", authority, "base"});
+            hs.add(new String[] {"Proxy-Connection", "Keep-Alive", "base"});
+        }
+        for (HeaderRules.Rule r : cfg.proxyHeaders) {
+            if (r.appliesTo(ex.host)) hs.add(new String[] {r.name, r.value, "rule"});
+        }
+        if (cfg.upstreamAuthHeader != null) {
+            hs.add(new String[] {"Proxy-Authorization", "Basic \u2022\u2022\u2022\u2022\u2022\u2022", "auth"});
+        }
+        // later entries with the same name replace earlier ones (set semantics)
+        LinkedHashMap<String, String[]> merged = new LinkedHashMap<>();
+        for (String[] h : hs) merged.put(h[0].toLowerCase(Locale.ROOT), h);
+        boolean first = true;
+        for (String[] h : merged.values()) {
+            if (!first) sb.append(',');
+            sb.append('[').append(Json.quote(h[0])).append(',').append(Json.quote(h[1])).append(',')
+                    .append(Json.quote(h[2])).append(']');
+            first = false;
+        }
+        return sb.append("]}").toString();
+    }
+
+    private static void headerArray(StringBuilder sb, List<String[]> headers) {
+        sb.append('[');
+        boolean first = true;
+        for (String[] e : headers) {
+            if (!first) sb.append(',');
+            sb.append('[').append(Json.quote(e[0])).append(',').append(Json.quote(e[1])).append(']');
+            first = false;
+        }
+        sb.append(']');
+    }
+
+    private String rulesJson() {
+        StringBuilder sb = new StringBuilder("{\"requestRules\":[");
+        boolean first = true;
+        for (HeaderRules.Rule r : cfg.headerRules) {
+            if (!first) sb.append(',');
+            sb.append(ruleJson(r));
+            first = false;
+        }
+        sb.append("],\"proxyHeaders\":[");
+        first = true;
+        for (HeaderRules.Rule r : cfg.proxyHeaders) {
+            if (!first) sb.append(',');
+            sb.append(ruleJson(r));
+            first = false;
+        }
+        sb.append("],\"upstream\":").append(cfg.upstreamHost != null
+                ? Json.quote(cfg.upstreamHost + ":" + cfg.upstreamPort) : "null");
+        sb.append(",\"upstreamAuth\":").append(cfg.upstreamAuthHeader != null);
+        sb.append(",\"intercept\":").append(cfg.intercept);
+        sb.append(",\"direct\":");
+        globArray(sb, cfg.directHosts.globs);
+        sb.append(",\"ignore\":");
+        globArray(sb, cfg.ignoreHosts.globs);
+        return sb.append('}').toString();
+    }
+
+    private static String ruleJson(HeaderRules.Rule r) {
+        return new Json().str("op", r.op.name().toLowerCase(Locale.ROOT)).str("hosts", r.hostGlob)
+                .str("name", r.name).str("value", r.value).end();
+    }
+
+    private static void globArray(StringBuilder sb, List<String> globs) {
+        sb.append('[');
+        for (int i = 0; i < globs.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(Json.quote(globs.get(i)));
+        }
+        sb.append(']');
     }
 
     private String detail(Flow f) {
@@ -370,6 +472,12 @@ final class WebUi implements Interceptor {
         StringBuilder sb = new StringBuilder(s.substring(0, s.length() - 1));
         sb.append(",\"request\":");
         message(sb, ex.request.version, ex.request.headers, ex.requestBody);
+        if (headersModified(ex)) {
+            sb.append(",\"originalRequestHeaders\":");
+            headerArray(sb, ex.originalRequestHeaders);
+        }
+        String up = upstreamJson(ex);
+        if (up != null) sb.append(",\"upstreamProxy\":").append(up);
         if (ex.response != null) {
             sb.append(",\"response\":");
             message(sb, ex.response.version, ex.response.headers, ex.responseBody);

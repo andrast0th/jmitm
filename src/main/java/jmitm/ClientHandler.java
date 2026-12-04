@@ -183,6 +183,7 @@ final class ClientHandler implements Runnable {
             boolean expectContinue = req.headers.hasToken("Expect", "100-continue");
             if (expectContinue) req.headers.remove("Expect");
 
+            ex.originalRequestHeaders = copyHeaders(req.headers);
             ctx.onRequest(ex);
 
             if (ex.syntheticResponse != null) {
@@ -325,6 +326,12 @@ final class ClientHandler implements Runnable {
 
     // ------------------------------------------------------------------ helpers
 
+    private static java.util.List<String[]> copyHeaders(Headers h) {
+        java.util.List<String[]> out = new java.util.ArrayList<>(h.entries().size());
+        for (String[] e : h.entries()) out.add(new String[] {e[0], e[1]});
+        return out;
+    }
+
     private static int statusFor(IOException e) {
         if (e instanceof HttpError) return ((HttpError) e).status;
         if (e instanceof SocketTimeoutException) return 504;
@@ -446,7 +453,9 @@ final class ClientHandler implements Runnable {
 
         @Override
         Exchange newExchange(HttpIO.RequestHead req) {
-            return new Exchange(tls ? "https" : "http", host, port, clientAddr, req);
+            Exchange ex = new Exchange(tls ? "https" : "http", host, port, clientAddr, req);
+            ex.tunnelled = true;
+            return ex;
         }
 
         @Override

@@ -30,6 +30,10 @@ public final class Exchange {
     HttpIO.Capture responseBody;
     String error;
     boolean completed;
+    /** True when the request arrived inside a CONNECT tunnel (the upstream proxy only saw the CONNECT). */
+    boolean tunnelled;
+    /** Request headers as received from the client, before header rules and interceptors ran. */
+    java.util.List<String[]> originalRequestHeaders;
 
     /** Set by {@link #respond} to answer without contacting the server. */
     HttpIO.ResponseHead syntheticResponse;

@@ -117,10 +117,11 @@ traffic based on headers such as `User-Agent`:
 
 Details:
 - Rules run in the order given. `HOSTGLOB=` limits a rule to matching hosts (`*` is a wildcard).
-- Request rules run before any Java interceptors, so code can still override them. The web UI and
-  `--dump` show the request after the rules have been applied.
-- Proxy headers and `--upstream-auth` credentials are added only on the wire. They don't appear in the
-  web UI or in dumps. With plain HTTP the proxy forwards the same request to the server, so proxy
+- Request rules run before any Java interceptors, so code can still override them. The web UI shows
+  each request's changes as a diff against what the client sent, and the active rules under **Rules**.
+  `--dump` files contain the request after the rules were applied.
+- Proxy headers are added only on the wire, and are listed in the web UI under "Sent to upstream proxy".
+  `--upstream-auth` credentials are always masked there and never written to dumps. With plain HTTP the proxy forwards the same request to the server, so proxy
   headers win over request rules for the same header name.
 - `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer` and `Keep-Alive`
   cannot be changed, because the proxy needs them for message framing and connection handling.
@@ -141,6 +142,15 @@ from the internet, and receives updates live (Server-Sent Events).
   **Copy as cURL** buttons.
 - The filter accepts free text, `-exclude`, `status:4xx`, `status:404`, `status:err`, `method:POST`,
   `host:…`, `path:…`, `type:json` and `route:direct`. All terms must match.
+- **Rules** (in the top bar) lists the active request header rules, proxy headers, the upstream proxy
+  and the `--direct` / `--ignore` hosts.
+- Requests whose headers were changed by rules or interceptors get a ✎ marker. Their Request tab
+  shows a diff against what the client sent: **+** added, **~** changed (with the old value struck
+  through) and **−** removed.
+- The Request tab also shows **what the upstream proxy received**. For HTTPS that is the `CONNECT`
+  line with its headers (Host, Proxy-Connection, `--proxy-header` values). For plain HTTP it is the
+  forwarded request line plus the proxy headers that were added. `--upstream-auth` credentials are
+  masked.
 - **Tunnels** also lists CONNECTs that were not decrypted (`--ignore`, non-HTTP). Failed client TLS
   handshakes are always listed, because they usually mean a client that doesn't trust the jmitm CA.
 - Keys: `/` focuses the filter, `↑`/`↓` (or `j`/`k`) move between requests, `←`/`→` switch between

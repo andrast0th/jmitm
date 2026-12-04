@@ -50,7 +50,7 @@ table.flows tr.row:hover { background: var(--bg2); }
 table.flows tr.row.sel { background: var(--sel); }
 td.num { text-align: right; }
 td.path, td.host { font-family: var(--mono); font-size: 12px; }
-.c-id { width: 52px; } .c-time { width: 100px; } .c-method { width: 70px; } .c-status { width: 58px; }
+.c-id { width: 52px; } .c-time { width: 100px; } .c-method { width: 86px; } .c-status { width: 58px; }
 .c-host { width: 22%; } .c-type { width: 110px; } .c-size { width: 74px; } .c-dur { width: 70px; } .c-route { width: 72px; }
 .s2 { color: var(--ok); } .s3 { color: var(--redir); } .s4 { color: var(--warn); } .s5, .serr { color: var(--err); font-weight: 600; }
 .pending td { color: var(--fg2); font-style: italic; }
@@ -91,6 +91,33 @@ img.preview { max-width: 100%; max-height: 400px; border: 1px solid var(--border
 .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg);
   padding: 6px 12px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.show { opacity: .92; }
+/* rules panel */
+#rulesPanel { position: fixed; top: 44px; right: 10px; width: min(560px, calc(100vw - 20px)); max-height: calc(100vh - 60px);
+  overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.25); z-index: 10; display: none; }
+#rulesPanel.open { display: block; }
+#rulesPanel table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12px; }
+#rulesPanel td { padding: 3px 8px 3px 0; border-bottom: 1px solid var(--bg3); vertical-align: top; word-break: break-all; }
+#rulesPanel td.op { width: 1%; white-space: nowrap; font-weight: 600; }
+#rulesPanel code, .note code { font-family: var(--mono); background: var(--bg2); padding: 1px 4px; border-radius: 4px; }
+.op-set { color: var(--warn); } .op-add { color: var(--ok); } .op-remove { color: var(--err); }
+.badge { display: inline-block; min-width: 16px; padding: 0 4px; margin-left: 4px; border-radius: 8px; font-size: 11px;
+  background: var(--accent); color: var(--bg); text-align: center; }
+/* header diff */
+table.hdrs td.mark { width: 1%; padding-right: 6px; font-weight: 700; color: var(--fg2); }
+table.hdrs tr.d-added td { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+table.hdrs tr.d-added td.mark { color: var(--ok); }
+table.hdrs tr.d-changed td { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+table.hdrs tr.d-changed td.mark { color: var(--warn); }
+table.hdrs tr.d-removed td { background: color-mix(in srgb, var(--err) 12%, transparent); }
+table.hdrs tr.d-removed td.mark { color: var(--err); }
+table.hdrs tr.d-removed td:not(.mark) { text-decoration: line-through; opacity: .75; }
+.was { display: block; color: var(--fg2); text-decoration: line-through; }
+.legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; margin: 2px 0 6px; color: var(--fg2); }
+.legend b.a { color: var(--ok); } .legend b.c { color: var(--warn); } .legend b.r { color: var(--err); }
+.upbox { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; background: var(--bg2); }
+.upbox .line { font-family: var(--mono); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.tag.rule { color: var(--warn); } .tag.edit { color: var(--warn); }
 .j-key { color: var(--accent); } .j-str { color: var(--ok); } .j-num { color: var(--warn); } .j-lit { color: var(--err); }
 /* columns: 1 # | 2 time | 3 method | 4 status | 5 host | 6 path | 7 type | 8 size | 9 duration | 10 route */
 #listWrap.w1 :is(td, th):is(:nth-child(1), :nth-child(10)), #listWrap.w1 :is(.c-id, .c-route) { display: none; }
@@ -111,6 +138,7 @@ img.preview { max-width: 100%; max-height: 400px; border: 1px solid var(--border
   <button class="btn" id="btnPause" title="Stop adding new requests to the list">Pause</button>
   <button class="btn on" id="btnScroll" title="Follow new requests">Follow</button>
   <button class="btn" id="btnClear" title="Clear all requests (also on the server)">Clear</button>
+  <button class="btn" id="btnRules" title="Active header rules and upstream settings">Rules<span class="badge" id="rulesBadge" hidden></span></button>
   <span class="count" id="count">0</span>
   <a href="/ca.pem" title="Download the CA certificate to trust">CA cert</a>
 </header>
@@ -129,6 +157,7 @@ img.preview { max-width: 100%; max-height: 400px; border: 1px solid var(--border
   <div id="split"></div>
   <div id="detail"></div>
 </main>
+<div id="rulesPanel"></div>
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
@@ -212,7 +241,7 @@ function rowHtml(f) {
   }
   const pending = f.state === "pending" || f.state === "receiving";
   const status = f.state === "error" ? (f.status || "ERR") : (f.status ?? `<span class="spin">◌</span>`);
-  return `<td class="num">${f.id}</td><td>${fmtTime(f.start)}</td><td class="method">${esc(f.method)}</td>` +
+  return `<td class="num">${f.id}</td><td>${fmtTime(f.start)}</td><td class="method">${esc(f.method)}${f.modified ? ' <span class="tag edit" title="request headers changed by header rules or interceptors">✎</span>' : ""}</td>` +
     `<td class="${statusClass(f)}" title="${esc(f.error || f.reason || "")}">${status}</td>` +
     `<td class="host" title="${esc(f.host)}">${f.scheme === "http" ? "<span class='tag' title='plain HTTP'>http</span> " : ""}${esc(f.host)}${(f.scheme === "https" && f.port !== 443) || (f.scheme === "http" && f.port !== 80) ? ":" + f.port : ""}</td>` +
     `<td class="path" title="${esc(f.path)}">${esc(f.path)}</td>` +
@@ -269,7 +298,7 @@ async function reload() {
 }
 function connect() {
   es = new EventSource("/api/events");
-  es.addEventListener("hello", () => { setLive(true); reload(); });
+  es.addEventListener("hello", () => { setLive(true); reload(); loadRules(); });
   es.addEventListener("flow", (e) => { pending.push(JSON.parse(e.data)); if (!raf) raf = requestAnimationFrame(flush); });
   es.addEventListener("clear", () => { flows.clear(); rows.clear(); $("rows").innerHTML = ""; closeDetail(); updateCount(); });
   es.addEventListener("reset", () => reload());
@@ -334,10 +363,88 @@ function renderDetail(d) {
 function messageHtml(d, m, part) {
   if (!m) return `<p class="note">${d.state === "error" ? "No response." : "No response yet."}</p>`;
   const first = part === "request" ? `${esc(d.method)} ${esc(d.path)} ${esc(m.version)}` : `${esc(m.version)} ${d.status} ${esc(d.reason || "")}`;
-  let h = `<h3>Headers</h3><div class="note" style="font-family:var(--mono)">${first}</div><table class="hdrs">`;
-  for (const [k, v] of m.headers) h += `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`;
-  h += `</table><h3>Body</h3>` + bodyHtml(d, m, part);
+  let h = `<h3>Headers${part === "request" && d.originalRequestHeaders ? " (as forwarded)" : ""}</h3><div class="note" style="font-family:var(--mono)">${first}</div>`;
+  if (part === "request" && d.originalRequestHeaders) h += diffTableHtml(d.originalRequestHeaders, m.headers);
+  else {
+    h += `<table class="hdrs">`;
+    for (const [k, v] of m.headers) h += `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`;
+    h += `</table>`;
+  }
+  if (part === "request" && d.upstreamProxy) h += upstreamHtml(d);
+  h += `<h3>Body</h3>` + bodyHtml(d, m, part);
   return h;
+}
+function headerDiff(orig, now) {
+  const used = new Array(orig.length).fill(false), out = [], lc = (s) => s.toLowerCase();
+  for (const [k, v] of now) {
+    let i = orig.findIndex((o, j) => !used[j] && lc(o[0]) === lc(k) && o[1] === v);
+    if (i >= 0) { used[i] = true; out.push({ k, v, t: "same" }); continue; }
+    i = orig.findIndex((o, j) => !used[j] && lc(o[0]) === lc(k));
+    if (i >= 0) { used[i] = true; out.push({ k, v, t: "changed", old: orig[i][1] }); continue; }
+    out.push({ k, v, t: "added" });
+  }
+  orig.forEach((o, j) => { if (!used[j]) out.push({ k: o[0], v: o[1], t: "removed" }); });
+  return out;
+}
+function diffTableHtml(orig, now) {
+  const diff = headerDiff(orig, now), n = (t) => diff.filter((x) => x.t === t).length;
+  const mark = { same: "", added: "+", changed: "~", removed: "−" };
+  let h = `<div class="legend"><span>Changed by header rules / interceptors:</span>` +
+    `<span><b class="a">+</b> ${n("added")} added</span><span><b class="c">~</b> ${n("changed")} changed</span>` +
+    `<span><b class="r">−</b> ${n("removed")} removed</span></div><table class="hdrs">`;
+  for (const x of diff) {
+    h += `<tr class="d-${x.t}" title="${x.t === "same" ? "" : x.t}"><td class="mark">${mark[x.t]}</td><td>${esc(x.k)}</td><td>` +
+      `${esc(x.v)}${x.t === "changed" ? `<span class="was">${esc(x.old)}</span>` : ""}</td></tr>`;
+  }
+  return h + `</table>`;
+}
+function upstreamHtml(d) {
+  const u = d.upstreamProxy, connect = u.mode === "connect";
+  let h = `<h3>Sent to upstream proxy ${esc(u.proxy)}</h3><div class="upbox"><div class="line">${esc(u.line)}</div>`;
+  if (u.headers.length) {
+    h += `<table class="hdrs">`;
+    for (const [k, v, src] of u.headers) {
+      const tag = src === "rule" ? ` <span class="tag rule">--proxy-header</span>` : src === "auth" ? ` <span class="tag">--upstream-auth</span>` : "";
+      h += `<tr><td>${esc(k)}</td><td>${esc(v)}${tag}</td></tr>`;
+    }
+    h += `</table>`;
+  } else if (!connect) {
+    h += `<div class="note">No --proxy-header rules apply to this host.</div>`;
+  }
+  h += `</div><p class="note">${connect
+    ? "HTTPS: the upstream proxy only sees this CONNECT, sent once when the tunnel was opened. The request headers above travel inside the encrypted tunnel; only the server sees them."
+    : "Plain HTTP: the upstream proxy receives the whole request above, plus these headers (they replace headers of the same name)."}</p>`;
+  return h;
+}
+let rules = null;
+async function loadRules() {
+  try { rules = await fetch("/api/rules").then((r) => r.json()); } catch { return; }
+  const n = rules.requestRules.length + rules.proxyHeaders.length;
+  $("rulesBadge").hidden = n === 0; $("rulesBadge").textContent = n;
+  if ($("rulesPanel").classList.contains("open")) renderRules();
+}
+function ruleRows(list, empty) {
+  if (!list.length) return `<p class="note">${empty}</p>`;
+  let h = `<table>`;
+  for (const r of list) {
+    h += `<tr><td class="op op-${r.op}">${r.op}</td><td>${esc(r.name)}${r.value != null ? `: ${esc(r.value)}` : ""}</td>` +
+      `<td style="width:30%;color:var(--fg2)">${r.hosts ? esc(r.hosts) : "all hosts"}</td></tr>`;
+  }
+  return h + `</table>`;
+}
+function renderRules() {
+  const r = rules;
+  if (!r) { $("rulesPanel").innerHTML = `<p class="note">Loading…</p>`; return; }
+  const globs = (g) => g.length ? g.map((x) => `<code>${esc(x)}</code>`).join(" ") : "none";
+  $("rulesPanel").innerHTML =
+    `<h3>Upstream</h3><p class="note">${r.upstream ? `<code>${esc(r.upstream)}</code>${r.upstreamAuth ? " with Basic credentials (--upstream-auth)" : ""}` : "none, connecting directly"}` +
+    ` · TLS interception ${r.intercept ? "on" : "off"}</p>` +
+    `<h3>Request header rules</h3>` + ruleRows(r.requestRules, "None. Add with <code>--set-header</code>, <code>--add-header</code>, <code>--remove-header</code>.") +
+    `<p class="note">Applied in order to each request before it is forwarded. Only the server sees these for HTTPS.</p>` +
+    `<h3>Proxy headers</h3>` + ruleRows(r.proxyHeaders, "None. Add with <code>--proxy-header</code>.") +
+    `<p class="note">Sent to the upstream proxy on CONNECT and on plain-HTTP requests.</p>` +
+    `<h3>Hosts</h3><p class="note">Direct (bypass upstream): ${globs(r.direct)}<br>Not decrypted (--ignore): ${globs(r.ignore)}</p>` +
+    `<p class="note">Rules are set on the command line and need a restart to change.</p>`;
 }
 function bodyHtml(d, m, part) {
   const b = m.body;
@@ -423,6 +530,17 @@ $("btnPause").addEventListener("click", (e) => {
 });
 $("btnScroll").addEventListener("click", (e) => { follow = !follow; e.target.classList.toggle("on", follow); scrollToEnd(); });
 $("btnTunnels").addEventListener("click", (e) => { showTunnels = !showTunnels; e.target.classList.toggle("on", showTunnels); applyFilter(); });
+$("btnRules").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const open = $("rulesPanel").classList.toggle("open");
+  $("btnRules").classList.toggle("on", open);
+  if (open) { renderRules(); loadRules(); }
+});
+document.addEventListener("click", (e) => {
+  if ($("rulesPanel").classList.contains("open") && !e.target.closest("#rulesPanel")) {
+    $("rulesPanel").classList.remove("open"); $("btnRules").classList.remove("on");
+  }
+});
 $("btnClear").addEventListener("click", () => fetch("/api/clear", { method: "POST", headers: { "X-Jmitm": "1" } }));
 $("listWrap").addEventListener("wheel", (e) => {
   // scrolling up stops following; scrolling to the bottom resumes it
@@ -433,7 +551,11 @@ $("listWrap").addEventListener("wheel", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") { if (e.key === "Escape") e.target.blur(); return; }
   if (e.key === "/") { e.preventDefault(); $("filter").focus(); return; }
-  if (e.key === "Escape") { closeDetail(); return; }
+  if (e.key === "Escape") {
+    if ($("rulesPanel").classList.contains("open")) { $("rulesPanel").classList.remove("open"); $("btnRules").classList.remove("on"); }
+    else closeDetail();
+    return;
+  }
   if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "j" || e.key === "k") {
     const vis = [...rows.values()].filter((tr) => !tr.hidden);
     if (!vis.length) return;

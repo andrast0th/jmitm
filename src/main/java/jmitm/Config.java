@@ -196,11 +196,13 @@ final class Config {
     /** Glob host matcher: '*' matches any characters, comparison is case-insensitive. */
     static final class HostMatcher {
         private final List<Pattern> patterns = new ArrayList<>();
+        final List<String> globs = new ArrayList<>();
 
         void addAll(String commaSeparated) {
             for (String g : commaSeparated.split(",")) {
                 g = g.trim().toLowerCase(Locale.ROOT);
                 if (g.isEmpty()) continue;
+                globs.add(g);
                 StringBuilder re = new StringBuilder();
                 for (char ch : g.toCharArray()) {
                     if (ch == '*') re.append(".*");
